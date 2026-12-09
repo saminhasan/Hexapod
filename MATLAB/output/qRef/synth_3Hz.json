@@ -1,5 +1,5 @@
 {
-  "file": "running_30c.csv",
+  "file": "synth_3Hz.csv",
   "created": "2026-12-09T09:47:02",
   "source": "running",
   "cycles": 30,
@@ -15,8 +15,9 @@
   ],
   "centerOffsetM": [
     0.027360199498640176,
-    2.2432833933716621E-7,
-    0.098383497767529651
+    2.243283393371662e-07,
+    0.09838349776752965
   ],
-  "sha256": "fc5809cbcd6f3ed6f8e68e3bc574774c3698bd1c552212def3749493d99d5141"
+  "sha256": "51ca28418d085442bbfcd20c415f9a49a1d2ec4b4884fa3d45227df0c47f5036",
+  "played": "2026-10-05, the Oct 5 runs in input/hexapodRuns.csv"
 }

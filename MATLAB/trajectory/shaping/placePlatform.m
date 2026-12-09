@@ -9,22 +9,32 @@ function [platform, centerOffset] = placePlatform(robot, src)
     if src.recorded
         [b, a] = butter(2, 0.5/(robot.fs/2), 'high');
         platform(:,2:4) = filtfilt(b, a, platform(:,2:4));
-        shift = bestShift(robot, platform(:,2:7), [0 0 0]);
+        shift = bestShift(robot, platform(:,2:7));
         platform(:,2:4) = platform(:,2:4) + shift;
         centerOffset = -shift;
     end
 end
 
-function c = bestShift(robot, x, c)
-    % constant shift c (1 x 3, m) that keeps the worst pose of x furthest from the limits: optimised on the poses
-    % near the worst, then every pose rechecked, until no other pose takes over
-    opt = optimset('Display', 'off', 'TolX', 1e-5, 'TolFun', 1e-5, 'MaxFunEvals', 600);
-    for it = 1:6
-        use = workspaceUse(robot, x + [c, 0 0 0]);
-        xs = x(use > max(use) - 0.3,:);
-        f = @(c) max(workspaceUse(robot, xs + [c, 0 0 0]));
-        cNew = fminsearch(f, fminsearch(f, c, opt), opt);   % restarted: the worst pose switches, the max isn't smooth
-        if max(workspaceUse(robot, x + [cNew, 0 0 0])) >= max(use) - 1e-4, break, end
-        c = cNew;
+function c = bestShift(robot, x)
+    % constant shift (1 x 3, m) that keeps the worst pose of x furthest from the limits. The worst pose jumps between
+    % legs and moments, so the plain worst value has corners a direct search stalls on (stairs 34D: 0.98 of the limit
+    % where 0.70 was possible). A smooth worst value is minimised instead and sharpened step by step, on every pose
+    % (or the 20,000 worst of a long recording, chosen again each round until no other pose takes over)
+    opt = optimset('Display', 'off', 'TolX', 1e-6, 'TolFun', 1e-8, 'MaxFunEvals', 2000);
+    smoothWorst = @(u, k) max(u) + log(sum(exp(k*(u - max(u)))))/k;
+    c = [0 0 0];
+    best = inf;
+    for it = 1:4
+        use = workspaceUse(robot, x + [c 0 0 0]);
+        if max(use) < best, best = max(use); cBest = c; end
+        [~, order] = sort(use, 'descend');
+        near = x(order(1:min(20000, numel(use))),:);
+        for k = [20 80 300]
+            c = fminsearch(@(c) smoothWorst(workspaceUse(robot, near + [c 0 0 0]), k), c, opt);
+        end
+        worstAll = max(workspaceUse(robot, x + [c 0 0 0]));
+        if worstAll < best, best = worstAll; cBest = c; end
+        if worstAll <= max(workspaceUse(robot, near + [c 0 0 0])) + 1e-9, break, end   % no other pose took over
     end
+    c = cBest;
 end

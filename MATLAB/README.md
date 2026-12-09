@@ -64,7 +64,7 @@ old/              parked code and earlier results;  papers/
 | `ubc/<file>` | UBC running, e.g. `ubc/Aug28_10_runlong`; axes x fore-aft, y side, z up; assumed forward is +x, sternum mount |
 
 Recorded motions are sternum IMUs, placed 32 cm above the platform origin. Their drift is dropped and their mean
-position goes where the legs have the most room (this step is unreliable, see Findings). Nothing else is changed. The bounds check reports and never
+position goes where its worst moment has the most room. Nothing else is changed. The bounds check reports and never
 reshapes, and `exportQRef` refuses a reference that failed it. File length is a bound too: the slave firmware holds
 23,808 rows (23.8 s) and loops the file. The datasets are under `input/imuData/` and kept out of git for now: six files
 are over GitHub's 100 MB limit.
@@ -112,30 +112,28 @@ are over GitHub's 100 MB limit.
 - **The sternum lever matters.** Reproducing the motion at the sternum, 32 cm up, means lean and twist swing the
   platform: about 5.6 mm per degree of lean, and up to 20 cm in the throws.
 
-**Placement of recordings (open, not changed yet)**
+**Placement of recordings (fixed Dec 9)**
 
-`placePlatform` moves a recording's average position to make its single worst moment as good as possible. It gets
-this wrong both ways:
-- **Stairs 34D:** it lifts the motion 6 cm to leg reach 0.96. A small shift ("middle") gives 0.80, crank speed 8.3
-  instead of 9.9 rad/s, and torque 39.5 instead of 42.8 N m.
-- **Throw 34DD:** it moves the motion 13 cm and leaves it out of bounds 79% of the time, against 26% centred at home.
-
-No single placement wins: home is best for the 15-minute runs, and today's step for throw 34D. Proposed rule: try
-home, middle and the current search from several starts. If any placement passes, use the one with the best worst
-moment; if none does, use the one with the least time out of bounds.
+`placePlatform` moves a recording's average position to where its worst moment has the most room. Its search used
+to stall far from that spot, because the worst moment jumps between legs and instants. It now minimises a smooth
+version of the worst value, and reaches the same answer from different starting points and on a brute-force grid.
+- **Stairs 34D:** the shift went from (5, −6, 59) to (−27, 2, 25) mm. Leg reach 0.96 → 0.68, crank speed
+  9.9 → 8.7 rad/s, requested torque 42.8 → 40.1 N m. The file was rebuilt.
+- **Throw 34DD:** inside every limit 80% of the time instead of 24%. It still fails on its biggest throws.
+- **Unchanged:** the 15-minute runs land where the old search put them, and no verdict changed.
 
 ## Trajectories
 
-Checked with `runBoundsCheck` / `boundsCheck` and today's placement. Limits are leg reach 0.98, rod-end tilt 27.5°,
-crank speed 11.4 rad/s, crank torque 45 N m peak / 13 rms, and 23,808 rows. "Centred" is the share of time out of
-position bounds with the motion centred at home. Details and concerns for every dataset trajectory are in
-`output/qRef/trajectories.md`.
+Checked with `runBoundsCheck` / `boundsCheck`. Limits are leg reach 0.98, rod-end tilt 27.5°, crank speed
+11.4 rad/s, crank torque 45 N m peak / 13 rms, and 23,808 rows. "Inside" is the share of time inside every limit
+except length; * marks recordings where some poses are out of reach, so only leg reach and rod-end tilt count there.
+Details and concerns for every dataset trajectory are in `output/qRef/trajectories.md`.
 
 **Designed**
 
 | trajectory | length | result | closest or broken limits | note |
 |---|---|---|---|---|
-| running 30 | 11.0 s | passes, `running_30c.csv` | reach 0.64, tilt 17.4°, speed 8.9, torque 21.6 | played and validated (Oct 5, as `synth_3Hz.csv`) |
+| running 30 | 11.0 s | passes, `synth_3Hz.csv` | reach 0.64, tilt 17.4°, speed 8.9, torque 21.6 | played and validated on Oct 5 |
 | sine 15 | 11.0 s | passes | reach 0.60, tilt 14.6°, speed 8.9, torque 6.7 | |
 | camera 15 | 12.4 s | passes | reach 0.66, tilt 12.4°, speed 9.4, torque 7.6 | |
 | cameraRunningZ 15 | 12.4 s | passes | speed 10.4 (91%), torque 21.8 | |
@@ -144,31 +142,31 @@ position bounds with the motion centred at home. Details and concerns for every 
 
 **LLL dataset 2 (sternum)**
 
-| trajectory | length | result | broken (closest) limits | centred | note |
+| trajectory | length | result | broken (closest) limits | inside | note |
 |---|---|---|---|---|---|
-| Stairs_Down_34D | 8.8 s | passes, `lll2_IMU_Stairs_Down_34D.csv` | (reach 0.96, torque 42.8 for 5 ms, speed 9.9) | 0.8% | velocity-loop sim peaks at 12.1 N m; would get more margin with better placement |
-| Stairs_Down_34DD | 5.5 s | fails | speed 17.7, torque 52.5 | 0% | position fits; steps too hard |
-| Lateral_Throw_34D | 29.8 s | fails | length 30,800 rows; (tilt 27.4°) | 3.8% | motion fits only at today's placement; a ~22 s window would fit in memory |
-| Lateral_Throw_34DD | 27.2 s | fails | reach 1.23, tilt 43.8°, length | 26% | doesn't fit anywhere (worst 168% centred) |
-| Running_34C (15 min) | 923 s | fails | speed 14.5, torque 84.1 (at 13–13.5 min), length | 0.4% | first 4.3 min inside every limit: source of windows |
-| Running_36D (15 min) | 956 s | fails | reach 1.07, tilt 30.0° (0.5% of the time), length | 0.15% | violations are stride peaks; the first 1.6 s of sensor junk is replaced |
+| Stairs_Down_34D | 8.8 s | passes, `lll2_IMU_Stairs_Down_34D.csv` | (reach 0.68, tilt 18.7°, speed 8.7, torque 40.1 for 4 ms) | 100% | velocity-loop sim peaks at 11.0 N m, like `synth_3Hz` |
+| Stairs_Down_34DD | 5.5 s | fails | speed 17.7, torque 52.3 | 97.5% | position fits; steps too hard |
+| Lateral_Throw_34D | 29.8 s | fails | length 30,800 rows; (tilt 27.4°) | 100% | a ~22 s window would fit in memory, with almost no rod-end margin |
+| Lateral_Throw_34DD | 27.2 s | fails | reach 1.28, tilt 36.0°, length | 80%* | its biggest throws don't fit |
+| Running_34C (15 min) | 923 s | fails | speed 14.6, torque 84.0 (at 13–13.5 min), length | 99.4% | first 4.3 min inside every limit: source of windows |
+| Running_36D (15 min) | 956 s | fails | reach 1.07, tilt 30.0°, length | 99.5%* | violations are stride peaks; the first 1.6 s of sensor junk is replaced |
 
 **LLL dataset 1 (sternum; upright posture from each participant's Calibration trial)**
 
-| trajectory | length | result | broken limits | centred | note |
+| trajectory | length | result | broken limits | inside | note |
 |---|---|---|---|---|---|
-| EELM Run | 110 s | fails | torque 64.4, length | 0% | position fits; first 31.8 s inside every limit |
-| KHLN Run | 103 s | fails | torque 54.6, length | 0% | position fits; first 17.8 s inside every limit; its mean lean shifts by 23° depending on which upright is used |
-| EELM / KHLN Calibration | 23 / 16 s | fail | reach 1.06 / 1.25, tilt 34° / 35° | 16% | the 68° forward bend |
-| EELM / KHLN CBSwingLeft | 29 / 28 s | fail | reach 1.34 / 1.38, tilt 47° / 39°, length | 37% / 34% | twist up to ±59° |
-| EELM / KHLN CBSwingRight | 32 / 26 s | fail | reach 1.36 / 1.23, tilt 38° / 35°, length | 21% / 21% | |
-| EELM / KHLN CMJump | 28 / 31 s | fail | reach 4.05 / 3.54, tilt 36° / 54°, length | 48% / 56% | jumps of ~0.5 m |
-| EELM / KHLN Goblet Squat | 37 / 38 s | fail | reach 2.49 / 2.41, tilt 54° / 79°, length | 26% / 47% | trunk bends past 90° |
-| EELM / KHLN SkaterHops | 21 / 25 s | fail | reach 1.60 / 1.38, tilt 41° / 39°, length (KHLN) | 50% / 53% | ±15 cm sideways |
+| EELM Run | 110 s | fails | torque 64.3, length | 99.9% | position fits; first 31.8 s inside every limit |
+| KHLN Run | 103 s | fails | torque 54.3, length | ~100% | position fits; first 17.8 s inside every limit; its mean lean shifts by 23° depending on which upright is used |
+| EELM / KHLN Calibration | 23 / 16 s | fail | reach 1.22 / 1.25, tilt 34° / 35°, length (EELM) | 77% / 76%* | the 68° forward bend |
+| EELM / KHLN CBSwingLeft | 29 / 28 s | fail | reach 1.41 / 1.38, tilt 40° / 39°, length | 59% / 64%* | twist up to ±59° |
+| EELM / KHLN CBSwingRight | 32 / 26 s | fail | reach 1.35 / 1.23, tilt 38° / 35°, length | 80% / 76%* | |
+| EELM / KHLN CMJump | 28 / 31 s | fail | reach 2.63 / 2.42, tilt 74° / 67°, length | 4% / 45%* | jumps of ~0.5 m |
+| EELM / KHLN Goblet Squat | 37 / 38 s | fail | reach 2.19 / 2.21, tilt 62° / 79°, length | 37% / 30%* | trunk bends past 90° |
+| EELM / KHLN SkaterHops | 21 / 25 s | fail | reach 1.32 / 1.38, tilt 37° / 39°, length (KHLN) | 40% / 54%* | ±15 cm sideways |
 
 **UBC:** 18 running recordings, copied but not processed. The sensor's position and forward direction aren't known
 yet.
 
 **Summary:** running fits the workspace by position, but needs ~20 s windows (and the LLL 1 runs need less torque).
-Stairs 34D fits as a whole. Throw 34D fits only as a window, with almost no margin. The swings, jumps, squats, hops,
+Stairs 34D fits as a whole, with a clear margin. Throw 34D fits only as a window, with almost no margin. The swings, jumps, squats, hops,
 calibration bends and throw 34DD don't fit, wherever they're placed.

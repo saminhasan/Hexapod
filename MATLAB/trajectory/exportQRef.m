@@ -1,9 +1,10 @@
 function file = exportQRef(ref, bounds, name)
     % writes ref.q for the firmware: output/qRef/<name>.csv (6 crank angles in rad, one row per 1 ms tick, no
-    % header) and <name>.json describing it. Refuses unless the bounds check passed. A file already there with the
-    % same content is left alone; one with different content is kept and reported (file comes back empty)
+    % header) and <name>.json describing it. Refuses unless the bounds check passed. If a file there already holds
+    % the same angles, under any name, nothing is written and that file comes back; a file with this name but other
+    % angles is kept and reported (file comes back empty)
     %   ref     referenceTrajectory;  bounds  its boundsCheck
-    %   name    default <source>_<cycles>c (running_30c), or the source with anything but letters, digits and _
+    %   name    default <source>_<cycles>c (sine_15c), or the source with anything but letters, digits and _
     %           as _ (lll2_IMU_Lateral_Throw_34D)
     assert(bounds.pass, 'exportQRef:Bounds', '%s failed the bounds check, not written', ref.source);
     if nargin < 3 || isempty(name)
@@ -13,6 +14,14 @@ function file = exportQRef(ref, bounds, name)
     name = char(name);
     folder = fullfile(fileparts(fileparts(mfilename('fullpath'))), 'output', 'qRef');
     if ~isfolder(folder), mkdir(folder); end
+    for f = dir(fullfile(folder, '*.csv')).'        % the same angles under another name (e.g. synth_3Hz): no copy
+        other = readmatrix(fullfile(f.folder, f.name));
+        if isequal(size(other), size(ref.q)) && max(abs(other - ref.q), [], 'all') < 1e-9
+            file = fullfile(f.folder, f.name);
+            fprintf('%s already holds these angles, not written again\n', file);
+            return
+        end
+    end
     file = fullfile(folder, [name '.csv']);
     tmp = [tempname '.csv'];
     writematrix(ref.q, tmp);

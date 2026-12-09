@@ -6,6 +6,8 @@ startup
 source = 'running';     % designed: sine, running, camera, cameraRunningZ, steps, motorSteps
                         % recorded: 'ubc/<file>', 'lll1/<participant>/<trial>', 'lll2/<recording>',
                         % e.g. 'ubc/Aug28_10_run', 'lll1/KHLN_34D/Run', 'lll2/IMU_Lateral_Throw_34D'
+
+source = lll2_IMU_Stairs_Down_34D
 cycles = 30;            % designed motions only
 model = 'cadPosition';  % cadPosition: vets a new trajectory (CAD body, cranks follow qRef)
                         % cadVelocityPD: the hexapod's velocity loop on the identified drive
