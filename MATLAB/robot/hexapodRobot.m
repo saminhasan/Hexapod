@@ -40,17 +40,16 @@ function robot = hexapodRobot()
     robot.mass.rod = 0.55;
     robot.mass.arm = 0.33;
 
-    % motor + 9:1 gearbox; torques motor side
+    % motor + 9:1 gearbox; limits at the crank, like inverseDynamics' torques
     N = 9;
     Jm = 12.1013101225e-5;
     robot.motor.N = N;
     robot.motor.rotorInertia = Jm;              % motor side
     robot.motor.reflectedInertia = Jm*N^2;      % crank side
-    robot.motor.efficiency = 0.9;
-    robot.motor.peakTorque = 45*0.9/N;
-    robot.motor.ratedTorque = 13*0.9/N;
-    robot.motor.maxSpeedRpm = 981;              % bench, 36 V
-    robot.motor.Kt = 0.28;                      % Nm/A, datasheet, on the safe side
+    robot.motor.peakTorque = 45;                % N m at the crank (the 9:1 actuator's output), datasheet
+    robot.motor.ratedTorque = 13;               % N m at the crank, datasheet
+    robot.motor.maxSpeed = 981*2*pi/60/N;       % rad/s at the crank: bench 981 rpm at the rotor, 36 V
+    robot.motor.Kt = 0.28;                      % Nm/A at the rotor, datasheet, on the safe side
     cr = 1e-2; cl = 1e-2;                       % SP models the reflected rotor as this solid cylinder
     robot.motor.cylinder = struct('radius', cr, 'length', cl, 'density', (2*(Jm*N^2))/(pi*cr^4*cl));
 

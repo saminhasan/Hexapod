@@ -22,7 +22,7 @@ main.m
 │     d  crank angles    inverseKinematics (rows that can't close are flagged)
 │     plots: plotReferenceStages, plotMotorAngles
 │
-├─ 3 check        checkTrajectory: leg reach, rod-end tilt, motor speed, motor torque.
+├─ 3 check        checkTrajectory: leg reach, rod-end tilt, crank speed, crank torque.
 │                 Any limit failed -> main stops here (no sim, no rig file)
 │
 ├─ 4 rig file     exportActuatorAngles -> actuatorAngles/<name>.csv + .json
@@ -31,7 +31,7 @@ main.m
 │
 ├─ 6 simulate     sim(model)
 │
-└─ 7 compare      plotSimResults: platform pose, error, rates; motor torque, speed, angles
+└─ 7 compare      plotSimResults: platform pose, error, rates; crank torque, speed, angles
 ```
 
 | model | what it's for |
@@ -83,8 +83,9 @@ over 1 s.
 the allowed value:
 - leg reach (`robot.joint.reachLimit`)
 - rod-end tilt on its ball screw (`robot.joint.sphericalLimitDeg`, via `workspaceUse`)
-- motor speed (`robot.motor.maxSpeedRpm`)
-- motor torque, peak and rms (`peakTorque`, `ratedTorque`, inverse dynamics with the CAD body)
+- crank speed (`robot.motor.maxSpeed`: the bench's 981 rpm at the rotor, 11.4 rad/s at the crank)
+- crank torque, peak and rms (`peakTorque` 45 N m, `ratedTorque` 13 N m: the actuator's datasheet output, which is
+  the crank; inverse dynamics with the CAD body)
 
 The trajectory is never adjusted to pass. **Then the rig file** (`trajectory/exportActuatorAngles`):
 - Writes `actuatorAngles/<mode>_<cycles>c.csv`, or `<mode>.csv` when there are no cycles: 6 crank angles in rad, one
