@@ -1,0 +1,22 @@
+{
+  "file": "lll2_IMU_Stairs_Down_34D.csv",
+  "created": "2026-12-09T10:57:26",
+  "source": "lll2/IMU_Stairs_Down_34D",
+  "cycles": [],
+  "rows": 9800,
+  "rateHz": 1000,
+  "durationS": 9.799,
+  "columns": "q1..q6 crank angles (rad), inverseKinematics order",
+  "rampTimeS": 1,
+  "bodyToPlatformM": [
+    -0.0808,
+    0.001,
+    -0.3205
+  ],
+  "centerOffsetM": [
+    -0.0048089710821754561,
+    0.0061720646626263146,
+    -0.058719437885700679
+  ],
+  "sha256": "63ddb4d34907f03d650a8add1e339d50a88facf59d5600dbb98b7595d0867202"
+}

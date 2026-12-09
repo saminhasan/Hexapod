@@ -1,168 +1,174 @@
 # Hexapod MATLAB
 
-Rotary Stewart platform (6 cranks, 3 slave Teensies) that moves a torso manikin through a running motion.
-Run `startup` first: it puts everything except `unused/` on the path and keeps Simulink build caches in
-`.simcache/` (safe to delete).
+Rotary Stewart platform (6 cranks, 3 slave Teensies) that moves a torso manikin. The repo does two jobs:
 
-## The workflow: `main.m`
+1. **`runBoundsCheck`**: can the hexapod run this trajectory? Source motion → reference → limits (stops if any
+   fails) → qRef file for the firmware → simulation → sim against reference.
+2. **`runValidation`**: did the hexapod run it true? Logged crank angles against the played qRef; the pose, velocity
+   and acceleration they give (forward kinematics) against the reference; the torso IMU they predict against the
+   measured one.
 
-One path, every step every run. The only choices are `mode` (which motion), `cycles` (for designed motions) and
-`model` (which sim).
+Controller design experiments sit in `controllers/`. Each script runs every step every time. The only choices are the
+variables at its top. Run `startup` first. It puts everything except `old/` and `output/` on the path.
 
-```
-main.m
-│
-├─ 1 robot        robot = hexapodRobot()                          robot/
-│                 geometry, masses, motor + drive, joint limits, speed and torque limits
-│
-├─ 2 trajectory   ref = referenceTrajectory(robot, mode, cycles)   trajectory/
-│     a  what moves      genTrajectory: a body point's motion      trajectory/generate/
-│     b  to the platform placePlatform: body point -> platform centre, centred
-│     c  ease in/out     warpTrajectoryClock + taperTrajectory, 1 s each end
-│     d  crank angles    inverseKinematics (rows that can't close are flagged)
-│     plots: plotReferenceStages, plotMotorAngles
-│
-├─ 3 check        checkTrajectory: leg reach, rod-end tilt, crank speed, crank torque.
-│                 Any limit failed -> main stops here (no sim, no rig file)
-│
-├─ 4 rig file     exportActuatorAngles -> actuatorAngles/<name>.csv + .json
-│
-├─ 5 controllers  velocityControlSetup, torqueControlSetup, computedTorqueSetup
-│
-├─ 6 simulate     sim(model)
-│
-└─ 7 compare      plotSimResults: platform pose, error, rates; crank torque, speed, angles
-```
+## Conventions
 
-| model | what it's for |
-|---|---|
-| `Hexapod_dev` | vets a new trajectory: CAD model, joints follow `ref.q` |
-| `Hexapod_PD` | tries velocity-loop gains on the identified drive, instead of on the rig |
-| `SP`, `SP_TC`, `SP_CTC` | theory checks: stick model, ideal continuous time; position, torque per motor, computed torque |
-
-A 15 min recording takes a long time in any model; an 11 s file already takes minutes.
-
-## Trajectory: from a motion to actuator angles
-
-Every motion, designed or recorded, goes through the same four steps in `referenceTrajectory`.
-
-**a. What moves** (`trajectory/generate/`). `genTrajectory(robot, mode, n)` is the only place that lists the
-modes. Each one hands back the motion of one body point, `[t x y z Rx Ry Rz]` at 1 kHz, and where the platform
-centre sits from that point:
-
-- **Designed**, n cycles, a torso point 10 cm below the platform centre:
-  - `sin` (`genPoseSine`)
-  - `syn` (`genPoseSynthetic`, synthetic running)
-  - `cam` (`genPoseCam`, camera capture in `trajectory/data/`)
-  - `mix` (`genPoseMix`, cam with synthetic z)
-  - `step` (`genPoseStep`, one axis at a time)
-- **Recorded**, the sternum IMU recordings in `oct 6/ExemplarBreastTorsoMovements_IMUs`. On the manikin the sternum
-  IMU sits 32 cm above the platform centre.
-  - One small file per recording in `generate/imu/`: `imuRun34C`, `imuRun36D`, `imuThrow34D`, `imuThrow34DD`,
-    `imuStairs34D`, `imuStairs34DD`.
-  - Each file holds only what's particular to that recording: which csv, junk at the start, where to cut, which
-    seconds are upright, whether it's ever still enough for the gyro bias.
-  - All of them call `genPoseImu`, the one shared IMU-to-motion step. It integrates the gyro and lets gravity hold
-    the tilt. It drops translation and heading below 0.5 Hz as drift, keeps 0 to 100 Hz, and keeps the lean.
-  - `testGenPoseImu` checks it against a known motion.
-- **Motor test**: `jointStep` (`genJointStep`), crank angles directly. It skips b and c, and its pose comes from
-  `forwardKinematics`.
-
-**b. To the platform** (`trajectory/shape/placePlatform`):
-- Every motion: the body point is moved to the platform centre (`rigidTransform`) and the result is centred.
-- Recordings also drop the drift, and their average position goes where the legs have the most room
-  (`private/bestShift`), because the IMU can't know it.
-- Nothing else is changed: lean and amplitude are played as recorded.
-
-**c. Ease in and out** (`warpTrajectoryClock`, `taperTrajectory`, `bumpWindow`). Every file starts and ends at home
-over 1 s.
-
-**d. Crank angles** (`kinematics/inverse/inverseKinematics`). `ref.reachable` flags any row a leg can't close.
-
-**Then the check** (`trajectory/checkTrajectory`). It prints one table with the worst value, when it happens and
-the allowed value:
-- leg reach (`robot.joint.reachLimit`)
-- rod-end tilt on its ball screw (`robot.joint.sphericalLimitDeg`, via `workspaceUse`)
-- crank speed (`robot.motor.maxSpeed`: the bench's 981 rpm at the rotor, 11.4 rad/s at the crank)
-- crank torque, peak and rms (`peakTorque` 45 N m, `ratedTorque` 13 N m: the actuator's datasheet output, which is
-  the crank; inverse dynamics with the CAD body)
-
-The trajectory is never adjusted to pass. **Then the rig file** (`trajectory/exportActuatorAngles`):
-- Writes `actuatorAngles/<mode>_<cycles>c.csv`, or `<mode>.csv` when there are no cycles: 6 crank angles in rad, one
-  row per 1 ms, no header. A `.json` next to it records rate, rows, duration, offsets and sha256.
-- A file already there with the same content is left alone. One with different content is kept and reported.
-- Copy the csv to the firmware's `Trajectories/` and upload.
-
-```
-trajectory/
-  referenceTrajectory.m   steps a-d, the one entry
-  checkTrajectory.m       the check
-  exportActuatorAngles.m  the rig file
-  generate/               a: genTrajectory, genPoseSine/Synthetic/Step, runningZ, genPoseCam/Mix,
-                          genPoseImu, genJointStep, testGenPoseImu; imu/ one file per recording
-  shape/                  b, c: placePlatform, rigidTransform, warpTrajectoryClock, taperTrajectory, bumpWindow
-  data/                   camera capture
-```
+- Units are m, kg, rad, s. Torques are at the crank (motor = crank/9). qRef has one row per 1 kHz firmware tick.
+- A pose is `[x y z Rx Ry Rz]` of the platform origin from home, XYZ Euler, as N x 6.
+- A motion is `[t pose]`, as N x 7.
+- `robot = hexapodRobot()` is the one numeric struct every script and model reads.
+- A run (sim or hexapod) has `run.motor` (t, q, ...) and `run.platform` (t, x, v, a, w, alpha). That is why
+  `compareToReference` and the plots take either kind.
+- Names say what a function returns. `run*` files are scripts you press Run on. Every file opens with one line
+  saying what it does, then its inputs and outputs.
 
 ## Layout
 
 ```
-main.m                    the workflow above
-robot/                    hexapodRobot (the rig as one struct), bodyModels (masses of the three sims), cad/
-trajectory/               see above
-kinematics/
-  inverse/                inverseKinematics, inverseKinematicsStep, workspaceUse (leg reach, rod-end tilt),
-                          deriveInverseKinematics (symbolic)
-  forward/                forwardKinematics, forwardKinematicsStep, kinematicJacobian, deriveForwardKinematics, test
-dynamics/
-  inverse/                inverseDynamics, inverseDynamicsModel, inverseDynamicsStep, deriveInverseDynamics,
-                          runInverseDynamics, tests
-control/
-  position/               Hexapod_dev (CAD), SP (stick): joints follow ref.q directly
-  velocity/               Hexapod_PD (CAD) + velocityControlSetup: the rig's velocity-mode PD on the identified drive
-  torque/                 SP_TC, SP_CTC, their setups and build scripts, runMismatch
-plotting/  utils/
-validation/               2026-10-05 rig runs vs sim and torso IMU; presentation/ web page
-actuatorAngles/           rig files, what gets copied to the firmware's Trajectories/
-papers/  unused/  oct 6/  (oct 6 is raw rig data, left as recorded)
+runBoundsCheck.m  runValidation.m  startup.m
+workspaceViolations.m   live script: where and when a trajectory leaves the position workspace
+robot/            hexapodRobot (geometry, motor, drive, limits, torso IMU mount), bodyModels (cad, lumped), cad/
+trajectory/       motionSource (every source by name), referenceTrajectory, boundsCheck, exportQRef
+  designed/       sineMotion, runningMotion, runningBounce, stepMotion, motorStepTest, bumpSequence
+  datasets/       readCameraCapture, readUbc, readLll1, readLll2: one reader per dataset, same output
+  shaping/        placePlatform, rigidTransform, warpTrajectoryClock, taperTrajectory, smoothWindow
+mechanics/        xyzRotation, skew3
+  kinematics/     poseRates, angularRates
+    inverse/      inverseKinematics, workspaceUse (leg reach, rod-end tilt), crankRates, deriveInverseKinematics
+    forward/      forwardKinematics, forwardKinematicsStep, kinematicJacobian, deriveForwardKinematics
+  dynamics/       crankDynamics (M, bias at one instant), crankDynamicsModel, inverseDynamics (Newton-Euler),
+                  inverseDynamicsLagrange (the cross-check), deriveInverseDynamics, runDynamicsCheck
+imu/              imuToPose (recording -> pose), poseToImu (pose -> what the torso IMU reads), readImuCsv
+validation/       readHexapodLog, readHexapodRun, compareToReference, alignImu, foldLoops
+simscape/         the five models, buildLumpedTorqueModels, readSimulation, getSimSignal
+controllers/      velocityPDSetup, torquePDSetup, computedTorqueSetup, computedTorqueLaw, runMassMismatch
+plots/            plotReferenceStages, plotMotorAngles, plotPlatformInfo, plotMotorInfo, plotTrajectory,
+                  plotDynamicsCheck, plotImuComparison, plotLoopFolds, decorateAxes
+utils/            timeDerivative, estimateDelay
+tests/            testKinematics, testInverseDynamics, testCrankDynamics, testImu   (runtests('tests'))
+input/            imuData/ (ubcv/, LLL/dataset1/, LLL/dataset2/; kept out of git), datasetFolder (paths),
+                  hexapodRuns.csv (the logged runs), cameraCapture/
+output/           qRef/ (files for the firmware's Trajectories/; trajectories.md describes the dataset ones), results/
+old/              parked code and earlier results;  papers/
 ```
 
-## What the models read
+## Sources (`runBoundsCheck` `source`)
 
-Every model reads only these, nothing loose:
+| source | what |
+|---|---|
+| `sine`, `running`, `steps` | designed torso motion, `cycles` repeats; the point 10 cm below the platform origin |
+| `camera`, `cameraRunningZ` | camera-captured running cycle, with its z swapped for `runningBounce` in the second |
+| `motorSteps` | each crank in turn to ±1 rad, no inverse kinematics |
+| `lll2/<recording>` | LLL dataset 2, e.g. `lll2/IMU_Lateral_Throw_34D`; per-recording windows in `readLll2` |
+| `lll1/<participant>/<trial>` | LLL dataset 1, e.g. `lll1/KHLN_34D/Run`; upright posture from the Calibration trial, gyro bias per trial |
+| `ubc/<file>` | UBC running, e.g. `ubc/Aug28_10_runlong`; axes x fore-aft, y side, z up; assumed forward is +x, sternum mount |
 
-| name | from | read by |
+Recorded motions are sternum IMUs, placed 32 cm above the platform origin. Their drift is dropped and their mean
+position goes where the legs have the most room (this step is unreliable, see Findings). Nothing else is changed. The bounds check reports and never
+reshapes, and `exportQRef` refuses a reference that failed it. File length is a bound too: the slave firmware holds
+23,808 rows (23.8 s) and loops the file. The datasets are under `input/imuData/` and kept out of git for now: six files
+are over GitHub's 100 MB limit.
+
+## Models (`simscape/`)
+
+| model | for | reads |
 |---|---|---|
-| `robot` | `hexapodRobot()` | all |
-| `ref` | `referenceTrajectory(robot, mode, n)`: `t`, `x`, `q`, `qd`, `qdd` | all (stop time is `ref.t(end)`) |
-| `vc` | `velocityControlSetup()` | Hexapod_PD |
-| `tc` | `torqueControlSetup(robot, ref, wn, zeta)` | SP_TC |
-| `ctc` | `computedTorqueSetup(robot, ref, wn, zeta)` | SP_CTC |
+| `cadPosition` | vets a new trajectory: CAD body, cranks follow `ref.q` | robot, ref |
+| `cadVelocityPD` | the hexapod's velocity loop on the identified drive | robot, ref, velocityPD |
+| `lumpedPosition` | theory check, lumped body, ideal | robot, ref |
+| `lumpedTorquePD` | feedforward + PD per motor (built by buildLumpedTorqueModels) | robot, ref, torquePD |
+| `lumpedComputedTorque` | full computed torque (built by buildLumpedTorqueModels) | robot, ref, computedTorque |
 
-The CAD models also read `smiData`, which they load into their own model workspace from `robot/cad/Hexapod_DataFile.m`.
+## Findings (Dec 9, 2026)
 
-## Conventions
+**The hexapod and its models**
+- **Dynamics check:** Newton-Euler and Lagrange agree to 4e-11 N m. Against Simscape (inverse dynamics run on the
+  motion each sim actually made): cadPosition 19.70 vs 19.51 N m peak, 1.1% error; cadVelocityPD 10.89 vs 10.98,
+  1.2%; lumpedPosition 18.44 vs 18.40, 2.6%. At home and at rest a crank carries 1.504 N m (cad) and 1.437 N m
+  (lumped).
+- **Validation (Oct 5 runs, `synth_3Hz.csv` = running 30 cycles):** the platform follows the reference 19–21 ms
+  late, then within 1.2–1.5 mm and 0.3–0.4°. The torso IMU correlates at r 0.93–0.96 (up), 0.63–0.68 (side),
+  0.86–0.91 (out), and 0.95–0.99 for the rates. That is the highest torque played so far: 21.6 N m requested.
+- **Torso IMU mount:** the mount in `hexapodRobot` matches the CAD within 1 mm and 0.1°. `poseToImu` reproduces the
+  CAD model's own torso IMU to 0.4% (force) and 0.2% (rate).
+- **Firmware:** a slave holds 23,808 rows (23.8 s) and loops the file (SuC.ino, Oct 6). File length is now a bound,
+  and `exportQRef` refuses anything that fails a bound.
 
-- Symbols: platform pose `x = [x y z Rx Ry Rz]` relative to home (m, rad, XYZ Euler); crank angles `q`, `qd`, `qdd`;
-  torque `tau` (crank side unless it says motor); time `t`. A trajectory matrix is `[t x]`.
-- Every module has a batch function and a one-sample `...Step` (`%#codegen`, used in MATLAB Function blocks):
-  `inverseKinematics`/`inverseKinematicsStep`, `forwardKinematics`/`forwardKinematicsStep`,
-  `inverseDynamics`/`inverseDynamicsStep`, `computedTorqueStep`. Batch functions take `robot` first; step functions
-  take the numeric struct they need (`robot.geom` or `inverseDynamicsModel`).
-- Optional inputs are positional with `nargin` defaults. Scripts start with `run`, `build`, `derive` or `export`.
-  One function per file; helpers used by one folder sit in that folder's `private/`.
-- Each function opens with a short comment: what it returns, inputs, units.
+**From an IMU recording to the hexapod**
+- **Frames are right.**
+  - Every sternum recording reads about [0.85, 0, 0.52] g standing: x up, z out of the chest, tilted 26–32°.
+  - The gyro carries gravity to within 0.7° over a 32° bend and 1.2° over a 68° bend.
+  - In the slower recordings, gravity turns the way the gyro says (r 0.65–0.99), and reversing any gyro axis makes
+    that worse.
+  - FINDINGS' `sternumPose` agrees on stairs 34D: lean r 0.95 (rms 1.7°), side lean 0.92, twist 0.99.
+- **Filtering doesn't cause the violations.**
+  - Throws cut from the raw data and processed on their own give the same verdict as the whole recording.
+  - The 36D run's violations are stride peaks, not transitions or filter edges. There is only 1–5 mm of translation
+    below 1 Hz, and removing everything below 1.5 Hz still leaves its worst moment at 104%.
+- **What the drift filter costs.** Translation and twist below 0.5 Hz are dropped. The throws play ±32–41° of twist,
+  where `sternumPose` (0.11 Hz) estimates ±60–85°; the larger twist would break the rod-end limit.
+- **The vertical bounce is uncertain.** On stairs 34D it is 150 mm peak to peak here and 105 mm in `sternumPose`. No
+  recording has IMU and mocap on the same person.
+- **The sternum lever matters.** Reproducing the motion at the sternum, 32 cm up, means lean and twist swing the
+  platform: about 5.6 mm per degree of lean, and up to 20 cm in the throws.
 
-## Side studies
+**Placement of recordings (open, not changed yet)**
 
-These reuse the same robot, trajectory and controller steps:
+`placePlatform` moves a recording's average position to make its single worst moment as good as possible. It gets
+this wrong both ways:
+- **Stairs 34D:** it lifts the motion 6 cm to leg reach 0.96. A small shift ("middle") gives 0.80, crank speed 8.3
+  instead of 9.9 rad/s, and torque 39.5 instead of 42.8 N m.
+- **Throw 34DD:** it moves the motion 13 cm and leaves it out of bounds 79% of the time, against 26% centred at home.
 
-- **Inverse dynamics.** `dynamics/inverse/runInverseDynamics` runs the three models and compares their torque
-  against both ID methods. See `dynamics/inverse/README.md`.
-- **Torque control.** `control/torque/runMismatch` runs SP_TC and SP_CTC with a deliberately wrong mass model.
-  After editing `SP.slx`, rerun `control/torque/buildSP_TC` and `buildSP_CTC`.
-- **Rig validation.** `validation/runValidation` reads the session logs and IMU captures in `oct 6/`, replays
-  the measured angles through `Hexapod_dev`, lines the simulated torso IMU up with the measured one and folds every
-  loop. The first run fills `validation/cache/` (about 30 min). `exportPresentation` then writes the page data.
-- **Tests.** `runtests('kinematics', 'IncludeSubfolders', true)`, `runtests('dynamics', 'IncludeSubfolders', true)`,
-  `runtests('trajectory', 'IncludeSubfolders', true)`.
+No single placement wins: home is best for the 15-minute runs, and today's step for throw 34D. Proposed rule: try
+home, middle and the current search from several starts. If any placement passes, use the one with the best worst
+moment; if none does, use the one with the least time out of bounds.
+
+## Trajectories
+
+Checked with `runBoundsCheck` / `boundsCheck` and today's placement. Limits are leg reach 0.98, rod-end tilt 27.5°,
+crank speed 11.4 rad/s, crank torque 45 N m peak / 13 rms, and 23,808 rows. "Centred" is the share of time out of
+position bounds with the motion centred at home. Details and concerns for every dataset trajectory are in
+`output/qRef/trajectories.md`.
+
+**Designed**
+
+| trajectory | length | result | closest or broken limits | note |
+|---|---|---|---|---|
+| running 30 | 11.0 s | passes, `running_30c.csv` | reach 0.64, tilt 17.4°, speed 8.9, torque 21.6 | played and validated (Oct 5, as `synth_3Hz.csv`) |
+| sine 15 | 11.0 s | passes | reach 0.60, tilt 14.6°, speed 8.9, torque 6.7 | |
+| camera 15 | 12.4 s | passes | reach 0.66, tilt 12.4°, speed 9.4, torque 7.6 | |
+| cameraRunningZ 15 | 12.4 s | passes | speed 10.4 (91%), torque 21.8 | |
+| steps 1 | 50 s | fails | length 50,001 rows | motion is tiny (torque 2 N m); fewer axes per file would fit |
+| motorSteps | 49 s | **fails** | **rod-end tilt 57°**, length | one crank at 1 rad tilts its rod end past the cone: don't play it as is |
+
+**LLL dataset 2 (sternum)**
+
+| trajectory | length | result | broken (closest) limits | centred | note |
+|---|---|---|---|---|---|
+| Stairs_Down_34D | 8.8 s | passes, `lll2_IMU_Stairs_Down_34D.csv` | (reach 0.96, torque 42.8 for 5 ms, speed 9.9) | 0.8% | velocity-loop sim peaks at 12.1 N m; would get more margin with better placement |
+| Stairs_Down_34DD | 5.5 s | fails | speed 17.7, torque 52.5 | 0% | position fits; steps too hard |
+| Lateral_Throw_34D | 29.8 s | fails | length 30,800 rows; (tilt 27.4°) | 3.8% | motion fits only at today's placement; a ~22 s window would fit in memory |
+| Lateral_Throw_34DD | 27.2 s | fails | reach 1.23, tilt 43.8°, length | 26% | doesn't fit anywhere (worst 168% centred) |
+| Running_34C (15 min) | 923 s | fails | speed 14.5, torque 84.1 (at 13–13.5 min), length | 0.4% | first 4.3 min inside every limit: source of windows |
+| Running_36D (15 min) | 956 s | fails | reach 1.07, tilt 30.0° (0.5% of the time), length | 0.15% | violations are stride peaks; the first 1.6 s of sensor junk is replaced |
+
+**LLL dataset 1 (sternum; upright posture from each participant's Calibration trial)**
+
+| trajectory | length | result | broken limits | centred | note |
+|---|---|---|---|---|---|
+| EELM Run | 110 s | fails | torque 64.4, length | 0% | position fits; first 31.8 s inside every limit |
+| KHLN Run | 103 s | fails | torque 54.6, length | 0% | position fits; first 17.8 s inside every limit; its mean lean shifts by 23° depending on which upright is used |
+| EELM / KHLN Calibration | 23 / 16 s | fail | reach 1.06 / 1.25, tilt 34° / 35° | 16% | the 68° forward bend |
+| EELM / KHLN CBSwingLeft | 29 / 28 s | fail | reach 1.34 / 1.38, tilt 47° / 39°, length | 37% / 34% | twist up to ±59° |
+| EELM / KHLN CBSwingRight | 32 / 26 s | fail | reach 1.36 / 1.23, tilt 38° / 35°, length | 21% / 21% | |
+| EELM / KHLN CMJump | 28 / 31 s | fail | reach 4.05 / 3.54, tilt 36° / 54°, length | 48% / 56% | jumps of ~0.5 m |
+| EELM / KHLN Goblet Squat | 37 / 38 s | fail | reach 2.49 / 2.41, tilt 54° / 79°, length | 26% / 47% | trunk bends past 90° |
+| EELM / KHLN SkaterHops | 21 / 25 s | fail | reach 1.60 / 1.38, tilt 41° / 39°, length (KHLN) | 50% / 53% | ±15 cm sideways |
+
+**UBC:** 18 running recordings, copied but not processed. The sensor's position and forward direction aren't known
+yet.
+
+**Summary:** running fits the workspace by position, but needs ~20 s windows (and the LLL 1 runs need less torque).
+Stairs 34D fits as a whole. Throw 34D fits only as a window, with almost no margin. The swings, jumps, squats, hops,
+calibration bends and throw 34DD don't fit, wherever they're placed.

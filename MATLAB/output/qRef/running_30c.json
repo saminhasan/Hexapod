@@ -1,0 +1,22 @@
+{
+  "file": "running_30c.csv",
+  "created": "2026-12-09T09:47:02",
+  "source": "running",
+  "cycles": 30,
+  "rows": 11001,
+  "rateHz": 1000,
+  "durationS": 11,
+  "columns": "q1..q6 crank angles (rad), inverseKinematics order",
+  "rampTimeS": 1,
+  "bodyToPlatformM": [
+    0,
+    0,
+    0.1
+  ],
+  "centerOffsetM": [
+    0.027360199498640176,
+    2.2432833933716621E-7,
+    0.098383497767529651
+  ],
+  "sha256": "fc5809cbcd6f3ed6f8e68e3bc574774c3698bd1c552212def3749493d99d5141"
+}
