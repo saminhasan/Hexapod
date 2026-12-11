@@ -1,0 +1,47 @@
+{
+  "source": "running",
+  "cycles": 30,
+  "pieceS": [],
+  "rows": 11001,
+  "rateHz": 1000,
+  "rampTimeS": 1,
+  "qRef": "q1..q6 crank angles (rad)",
+  "poseRef": "x y z (m) Rx Ry Rz (rad, XYZ Euler) of the platform origin from home",
+  "averagePositionM": [
+    -3.956820816847088e-17,
+    -1.3503471913288113e-19,
+    3.5796949512867666e-17
+  ],
+  "limits": [
+    {
+      "name": "leg reach (1 = straight)",
+      "worst": 0.6354299831837318,
+      "allowed": 0.98
+    },
+    {
+      "name": "rod-end tilt (deg)",
+      "worst": 17.432443364137363,
+      "allowed": 27.5
+    },
+    {
+      "name": "crank speed (rad/s)",
+      "worst": 8.886675575427393,
+      "allowed": 12
+    },
+    {
+      "name": "crank torque peak (N m)",
+      "worst": 21.641393789020007,
+      "allowed": 45
+    },
+    {
+      "name": "crank torque rms (N m)",
+      "worst": 3.854762331603343,
+      "allowed": 13
+    },
+    {
+      "name": "file length (rows)",
+      "worst": 11001,
+      "allowed": 23808
+    }
+  ]
+}

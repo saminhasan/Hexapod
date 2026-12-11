@@ -11,9 +11,9 @@ function bodies = bodyModels(robot)
     cad.platformMass = m(22) + 6*m(12) + 3*m(25) + 6*m(24) + 6*m(23) + 12*m(26) + 12*m(17);
     cad.platformCOM = [0; 0; 0.0201231801];
     cad.platformInertia = diag([0.0116545883, 0.0116545883, 0.0218994532]);
-    cad.torsoMass = 2.5;                % the torso.STL blocks carry a literal 2.5 kg
-    cad.torsoCOM = [0; 0; 0.2205];
-    cad.torsoInertia = [0.0378430359, -0.0000742720, 0.00221245392;     % volume integral of torso.STL
+    cad.torsoMass = robot.mass.torso;
+    cad.torsoCOM = [0; 0; robot.torsoHeight.cad];
+    cad.torsoInertia = robot.mass.torso/2.5*[0.0378430359, -0.0000742720, 0.00221245392;    % torso.STL at 2.5 kg
         -0.0000742720, 0.0287118993, 0.000104256524;
         0.00221245392, 0.000104256524, 0.0234715779];
     cad.rodMass = sum(m(19:21));
@@ -30,7 +30,7 @@ function bodies = bodyModels(robot)
     lumped.platformMass = robot.mass.platform;
     lumped.platformCOM = zeros(3, 1);
     lumped.platformInertia = polygonInertia(robot.geom.platformPoints(:,1:2), robot.mass.platform, 0.02);
-    lumped.torsoCOM = [0; 0; 0.192];
+    lumped.torsoCOM = [0; 0; robot.torsoHeight.lumped];
     lumped.rodMass = robot.mass.rod;
     lumped.armMass = robot.mass.arm;
     lumped.armCOM = robot.geom.r/2;

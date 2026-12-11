@@ -6,11 +6,13 @@ function robot = hexapodRobot()
     robot.dt = 1/robot.fs;
     robot.torsoOffset = [0; 0; 0.1];    % platform origin from the point the designed motions describe, body axes
 
-    % torso IMU on the manikin (cadPosition's torso_imu): position from the platform origin, and its axes
-    % (x up, y side, z out of the chest, tilted 26.6 deg back) as columns in platform axes
-    tilt = deg2rad(26.6);
-    robot.imu.position = [0.0808; -0.0010; 0.3205];
-    robot.imu.axes = [[-sin(tilt); 0; cos(tilt)], [0; -1; 0], [cos(tilt); 0; sin(tilt)]];
+    % torso manikin, read by every model: height of its COM above the platform origin (its mass is below), and its
+    % IMU (from the CAD): position from the platform origin, and its axes (x up, y side, z out of the chest, tilted
+    % 26.6 deg back) as columns in platform axes
+    robot.torsoHeight.cad = 0.2205;
+    robot.torsoHeight.lumped = 0.192;
+    robot.imu.position = [0.08076; -0.0010; 0.3205];
+    robot.imu.axes = quat2rotm([0.0020 0.5258 0.0001 0.8506]);
 
     % rotary Stewart layout: crank radius r, rod n*r, base joints (rB, dB), platform joints (rP, dP)
     r = 0.1; n = 3.5878; rB = 0.1160; dB = 0.106/2; rP = 0.086602254038; dP = 0.02;
@@ -37,9 +39,9 @@ function robot = hexapodRobot()
     end
     robot.geom = geom;
 
-    % lumped model masses (lumpedPosition and its torque versions); the CAD models carry their own, see bodyModels
-    robot.mass.platform = 2.0;
+    % masses: the torso for every model, the rest for the lumped ones (the CAD models carry their own, see bodyModels)
     robot.mass.torso = 2.5;
+    robot.mass.platform = 2.0;
     robot.mass.rod = 0.55;
     robot.mass.arm = 0.33;
 
@@ -51,7 +53,7 @@ function robot = hexapodRobot()
     robot.motor.reflectedInertia = Jm*N^2;      % crank side
     robot.motor.peakTorque = 45;                % N m at the crank (the actuator's output), datasheet
     robot.motor.ratedTorque = 13;               % N m at the crank, datasheet
-    robot.motor.maxSpeed = 981*2*pi/60/N;       % rad/s at the crank: bench 981 rpm at the rotor, 36 V
+    robot.motor.maxSpeed = 12;                  % rad/s at the crank, where the firmware cuts the speed command
     robot.motor.Kt = 0.28;                      % N m/A at the rotor, datasheet, on the safe side
     cr = 1e-2; cl = 1e-2;                       % the lumped model shows the reflected rotor as this solid cylinder
     robot.motor.cylinder = struct('radius', cr, 'length', cl, 'density', (2*(Jm*N^2))/(pi*cr^4*cl));
@@ -60,7 +62,7 @@ function robot = hexapodRobot()
     robot.drive.a = 41.81;
     robot.drive.b = 31.72;
 
-    % slave firmware (SuC.ino, Oct 6): 372 KiB of 16-byte rows; it loops the file, so a longer one would be cut
+    % slave firmware (SuC.ino): 372 KiB of 16-byte rows; it loops the file, so a longer one would be cut
     % and jump back to row 0 mid-motion
     robot.firmware.maxRows = floor(372*1024/16);
 

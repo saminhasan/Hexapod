@@ -1,6 +1,6 @@
 function tests = testImu
     % known answers for the IMU code: a platform motion -> what the torso IMU reads (poseToImu) -> imuToPose +
-    % placePlatform -> the platform motion again; and poseToImu against cadPosition's own torso IMU. Hard case on
+    % sensorToPlatform -> the platform motion again; and poseToImu against cadPosition's own torso IMU. Hard case on
     % purpose: 15 deg lean, +-32 deg yaw, pitch ripple in step with the bounce
     tests = functiontests(localfunctions);
 end
@@ -31,7 +31,7 @@ function testSessionWithStanding(testCase)
 end
 
 function testShortClip(testCase)
-    % like the stairs and throws: 1 s upright, then 8 s of motion, no gyro bias known
+    % a short recording: 1 s upright, then 8 s of motion, no gyro bias known
     robot = testCase.TestData.robot;
     m = testCase.TestData.motion;
     clip = m(m(:,1) >= 50 & m(:,1) < 58,:);
@@ -53,16 +53,15 @@ function testPoseToImuMatchesCad(testCase)
     ref = referenceTrajectory(robot, 'running', 6);
     out = sim(Simulink.SimulationInput('cadPosition').setVariable('robot', robot).setVariable('ref', ref) ...
         .setModelParameter('SimMechanicsOpenEditorOnUpdate', 'off'));
-    P = readSimulation(out, robot).platform;
+    run = readSimulation(out, robot);
+    P = run.platform;
     [t, k] = unique(P.t, 'stable');
     kin = struct('linearVelocity', P.v(k,:), 'linearAcceleration', P.a(k,:), 'angularVelocity', P.w(k,:), ...
         'angularAcceleration', P.alpha(k,:));
     predicted = poseToImu(robot, t, P.x(k,:), kin);
-    [tImu, d] = getSimSignal(out, 'torso_imu', 19);
-    [~, k] = unique(tImu, 'stable');
-    toImu = pagetranspose(quat2rotm(d(k,1:4)));                     % world -> IMU
-    f = squeeze(pagemtimes(toImu, permute(d(k,17:19), [2 3 1]))).'; % the logger adds +g on world z
-    w = squeeze(pagemtimes(toImu, permute(d(k,5:7), [2 3 1]))).';
+    [~, k] = unique(run.imu.t, 'stable');
+    f = run.imu.f(k,:);
+    w = run.imu.w(k,:);
     ef = predicted.f - f;
     ew = predicted.w - w;
     fprintf('poseToImu vs cadPosition torso_imu: rms force error %.4f m/s^2 of %.2f, rate %.4f deg/s of %.1f\n', ...
@@ -72,13 +71,13 @@ function testPoseToImuMatchesCad(testCase)
 end
 
 function platform = recovered(robot, sternum)
-    % the recording path of referenceTrajectory: sternum motion -> platform origin, drift out, mean moved
-    platform = placePlatform(robot, struct('body', sternum, 'bodyToPlatform', -robot.imu.position, 'recorded', true));
+    % what every makeInputs.m does: sternum motion -> platform origin, drift out
+    platform = sensorToPlatform(sternum(:,1), sternum(:,2:4), eul2rotm(sternum(:,5:7), 'XYZ'), robot.imu.position);
 end
 
 function [eRms, eMeanPitch] = compare(platform, x, k)
     % rms error over rows k after dropping what can't be recovered: translation below 0.5 Hz and its mean
-    % (placePlatform picks that), mean heading
+    % (nobody knows it), mean heading
     [b, a] = butter(2, 0.5/500, 'high');
     truth = [filtfilt(b, a, x(:,2:4)), x(:,5:7)];
     got = platform(:,2:7);

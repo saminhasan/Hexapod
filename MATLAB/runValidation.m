@@ -1,25 +1,27 @@
 % runValidation.m: did the hexapod run true?
-% For every logged run in input/hexapodRuns.csv: the measured crank angles against the played qRef; the platform
+% For every logged run in validation/hexapodRuns.csv: the measured crank angles against the played qRef; the platform
 % pose, velocity and acceleration they give (forward kinematics) against the reference; and the torso IMU those
 % angles predict against the one the manikin measured. One summary row per run; figures in output/results/validation/
 clc; close all; clear all; %#ok<CLALL>
 startup
+logs = fullfile(getenv('USERPROFILE'), 'OneDrive', 'Desktop', 'oct 6', 'raw', 'TeensyFirmwire', 'logs');
+captures = fullfile(getenv('USERPROFILE'), 'OneDrive', 'Desktop', 'oct 6', 'raw', 'CaptureU');  % the manikin's IMU
 showRun = "X-2";        % the run whose platform and motor figures are drawn
 cutoffHz = 100;         % low pass on both IMUs (Hz)
 pad = 30;               % s of held pose either side of a PLAY, so the IMU capture window is covered
 
 robot = hexapodRobot();
 root = fileparts(mfilename('fullpath'));
-runs = readtable(fullfile(root, 'input', 'hexapodRuns.csv'), 'TextType', 'string');
+runs = readtable(fullfile(root, 'validation', 'hexapodRuns.csv'), 'TextType', 'string');
 outDir = fullfile(root, 'output', 'results', 'validation');
 if ~isfolder(outDir), mkdir(outDir); end
 [Fq, Fm, Fp] = deal(cell(height(runs), 1));
 summary = table();
 for i = 1:height(runs)
-    qRef = readmatrix(fullfile(root, 'output', 'qRef', runs.qRef(i)));
+    qRef = readmatrix(fullfile(root, 'output', 'references', runs.reference(i), runs.reference(i) + "_qRef.csv"));
     nRows = size(qRef, 1);
-    if i == 1 || runs.qRef(i) ~= runs.qRef(i-1), xRef = forwardKinematics(robot.geom, qRef, zeros(1, 6)); end
-    hexapodRun = readHexapodRun(robot, readHexapodLog(runs.session(i)), runs.play(i), qRef);
+    if i == 1 || runs.reference(i) ~= runs.reference(i-1), xRef = forwardKinematics(robot.geom, qRef, zeros(1, 6)); end
+    hexapodRun = readHexapodRun(robot, readHexapodLog(fullfile(logs, runs.session(i) + ".jsonl")), runs.play(i), qRef);
     M = hexapodRun.motor;
     loopRow = mod(M.row, nRows) + 1;
     reference = struct('t', M.t, 'x', xRef(loopRow,:), 'q', qRef(loopRow,:));   % the file, looped as played
@@ -29,9 +31,10 @@ for i = 1:height(runs)
     n = pad*robot.fs;
     predicted = poseToImu(robot, (-n:numel(M.t)+n-1).'/robot.fs, ...
         [repmat(hexapodRun.platform.x(1,:), n, 1); hexapodRun.platform.x; repmat(hexapodRun.platform.x(end,:), n, 1)]);
-    capture = dir(fullfile(datasetFolder('hexapodImu'), '**', runs.imuCapture(i) + "_" + runs.imuSensor(i) + "_*_aligned.csv"));
+    capture = dir(fullfile(captures, '**', runs.imuCapture(i) + "_" + runs.imuSensor(i) + "_*_aligned.csv"));
     L = alignImu(predicted, readImuCsv(fullfile(capture(1).folder, capture(1).name)), cutoffHz);
-    fig = plotImuComparison(L, runs.run(i));
+    fig = plotImuComparison(L, sprintf('Torso IMU %s | measured vs predicted from the measured crank angles | capture offset %.3f s', ...
+        runs.run(i), L.offset), {'measured', 'predicted'});
     exportgraphics(fig, fullfile(outDir, "imu_" + runs.run(i) + ".png"));
     close(fig);
     if runs.run(i) == showRun

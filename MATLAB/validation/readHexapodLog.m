@@ -1,12 +1,12 @@
-function log = readHexapodLog(session)
-    % one PC session log (TeensyFirmwire/logs/<session>.jsonl): the feedback stream and the commands sent, parsed
+function log = readHexapodLog(file)
+    % one PC session log (<session>.jsonl): the feedback stream and the commands sent, parsed
     % once and cached in tempdir (the logs are 40-280 MB)
-    %   session         e.g. 'session_20261005T163419'
+    %   file            its full path
     %   log.feedback    [t_ns slave uL yL vL uR yR vR playhead]: per slave, commanded (u) and measured (y) angles of
     %                   its left and right motor (deg) and speeds (deg/s); playhead = qRef row being played
     %   log.commands    table(t, msg, value): every command sent except STORE (the qRef upload)
-    cache = fullfile(tempdir, 'hexapodLogs', [char(session) '.mat']);
-    file = fullfile(datasetFolder('hexapodLogs'), [char(session) '.jsonl']);
+    [~, session] = fileparts(char(file));
+    cache = fullfile(tempdir, 'hexapodLogs', [session '.mat']);
     if isfile(cache) && dir(cache).datenum > dir(file).datenum
         log = load(cache);
         return

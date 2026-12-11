@@ -87,6 +87,9 @@ $RECYCLE.BIN/
 .idea/
 
 # ---------------------------------------------------------------------------
-# Input datasets: ~0.9 GB, six files over GitHub's 100 MB limit; shared outside git for now
+# Raw recordings: ~0.9 GB, six files over GitHub's 100 MB limit. Their scripts and notes are kept
 # ---------------------------------------------------------------------------
-MATLAB/input/imuData/
+MATLAB/recordings/**/*.csv
+MATLAB/recordings/**/*.mat
+MATLAB/recordings/**/*.xlsx
+!MATLAB/recordings/cameraCapture/*.csv

@@ -1,33 +1,30 @@
 function src = motionSource(robot, source, cycles)
-    % the motion to play, by name: the one list of every designed motion and dataset
-    %   source  designed: 'sine', 'running', 'camera', 'cameraRunningZ' (camera with the running bounce),
-    %           'steps', 'motorSteps'
-    %           recorded: 'ubc/<file>', 'lll1/<participant>/<trial>', 'lll2/<recording folder>',
-    %           e.g. 'ubc/Aug28_10_run', 'lll1/KHLN_34D/Run', 'lll2/IMU_Lateral_Throw_34D'
-    %   cycles  repeats of a designed motion; not used by recordings or motorSteps
+    % the motion to play, by name: a designed one, or a file in input/
+    %   source  designed: 'sine', 'running', 'steps', 'motorSteps'
+    %           recorded: a file name in input/ without .mat (see saveInput)
+    %   cycles  repeats of a designed motion; not used by files or motorSteps
     %   src     body            [t x y z Rx Ry Rz] of one body point at 1 kHz (s, m, rad); empty for motorSteps
-    %           bodyToPlatform  platform origin from that point, body axes (m)
-    %           recorded        true for a recording: its mean position and slow drift aren't known
+    %           bodyToPlatform  platform origin from that point, body axes (m); zero for a file, already the platform's
+    %           recorded        true for a file: its mean position isn't known
     %           joints          [t q1..q6] (s, rad), motorSteps only
-    src = struct('body', [], 'bodyToPlatform', robot.torsoOffset, 'recorded', false, 'joints', []);
-    parts = split(string(source), '/');
-    switch parts(1)
-        case 'sine',            src.body = sineMotion(cycles);
-        case 'running',         src.body = runningMotion(cycles);
-        case 'camera',          src.body = readCameraCapture(cycles);
-        case 'cameraRunningZ',  src.body = readCameraCapture(cycles);
-                                src.body(:,4) = runningBounce(src.body(:,1), 3/8, 0.0640);
-        case 'steps',           src.body = stepMotion(cycles);
-        case 'motorSteps',      src.joints = motorStepTest();
-        case 'ubc',             src.body = readUbc(parts(2));
-        case 'lll1',            src.body = readLll1(join(parts(2:end), '/'));
-        case 'lll2',            src.body = readLll2(parts(2));
+    %           imu             what the person's sensor read on the rows of body, see saveInput; [] if there was none
+    src = struct('body', [], 'bodyToPlatform', robot.torsoOffset, 'recorded', false, 'joints', [], 'imu', []);
+    switch source
+        case 'sine',        src.body = sineMotion(cycles);
+        case 'running',     src.body = runningMotion(cycles);
+        case 'steps',       src.body = stepMotion(cycles);
+        case 'motorSteps',  src.joints = motorStepTest();
         otherwise
-            error('motionSource:Unknown', ['unknown source "%s": sine, running, camera, cameraRunningZ, steps, ' ...
-                'motorSteps, ubc/..., lll1/..., lll2/...'], source);
-    end
-    if ismember(parts(1), ["ubc" "lll1" "lll2"])     % recorded on the sternum, which sits here on the manikin
-        src.bodyToPlatform = -robot.imu.position;
-        src.recorded = true;
+            folder = fullfile(fileparts(fileparts(mfilename('fullpath'))), 'input');
+            file = fullfile(folder, source + ".mat");
+            assert(isfile(file), 'motionSource:Unknown', 'unknown source "%s". Designed: sine, running, steps, motorSteps. In input/:\n%s', ...
+                source, strjoin(erase(string({dir(fullfile(folder, '*.mat')).name}), ".mat"), newline));
+            f = load(file);
+            assert(isempty(f.imuPosition) || isequal(f.imuPosition, robot.imu.position), 'motionSource:Imu', ...
+                '%s was made for another IMU position than hexapodRobot has now, run its makeInputs.m again (%s)', source, f.madeFrom);
+            src.body = f.motion;
+            src.bodyToPlatform = [0; 0; 0];
+            src.recorded = true;
+            src.imu = double(f.imu);
     end
 end
