@@ -1,0 +1,50 @@
+{
+  "source": "exemplar_BNBY_34C_run1_163spm",
+  "cycles": [],
+  "pieceS": [
+    331.5,
+    350.5
+  ],
+  "rows": 20000,
+  "rateHz": 1000,
+  "rampTimeS": 1,
+  "qRef": "q1..q6 crank angles (rad)",
+  "poseRef": "x y z (m) Rx Ry Rz (rad, XYZ Euler) of the platform origin from home",
+  "averagePositionM": [
+    0.031695623828684183,
+    -0.0059590683250842266,
+    0.014219506116046136
+  ],
+  "limits": [
+    {
+      "name": "leg reach (1 = straight)",
+      "worst": 0.81343635055546237,
+      "allowed": 0.98
+    },
+    {
+      "name": "rod-end tilt (deg)",
+      "worst": 22.716693111170656,
+      "allowed": 27.5
+    },
+    {
+      "name": "crank speed (rad/s)",
+      "worst": 10.603055682210039,
+      "allowed": 12
+    },
+    {
+      "name": "crank torque peak (N m)",
+      "worst": 23.20967170284257,
+      "allowed": 45
+    },
+    {
+      "name": "crank torque rms (N m)",
+      "worst": 4.2411773944268631,
+      "allowed": 13
+    },
+    {
+      "name": "file length (rows)",
+      "worst": 20000,
+      "allowed": 23808
+    }
+  ]
+}

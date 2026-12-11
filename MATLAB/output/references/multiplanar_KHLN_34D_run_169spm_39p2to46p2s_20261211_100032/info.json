@@ -1,0 +1,50 @@
+{
+  "source": "multiplanar_KHLN_34D_run_169spm",
+  "cycles": [],
+  "pieceS": [
+    39.2,
+    46.2
+  ],
+  "rows": 8001,
+  "rateHz": 1000,
+  "rampTimeS": 1,
+  "qRef": "q1..q6 crank angles (rad)",
+  "poseRef": "x y z (m) Rx Ry Rz (rad, XYZ Euler) of the platform origin from home",
+  "averagePositionM": [
+    0.033424783909781791,
+    0.00086854930089355349,
+    0.011944869695622525
+  ],
+  "limits": [
+    {
+      "name": "leg reach (1 = straight)",
+      "worst": 0.57477662583153821,
+      "allowed": 0.98
+    },
+    {
+      "name": "rod-end tilt (deg)",
+      "worst": 16.065835467695642,
+      "allowed": 27.5
+    },
+    {
+      "name": "crank speed (rad/s)",
+      "worst": 9.1485590316431242,
+      "allowed": 12
+    },
+    {
+      "name": "crank torque peak (N m)",
+      "worst": 44.023571954576752,
+      "allowed": 45
+    },
+    {
+      "name": "crank torque rms (N m)",
+      "worst": 6.5245965991098194,
+      "allowed": 13
+    },
+    {
+      "name": "file length (rows)",
+      "worst": 8001,
+      "allowed": 23808
+    }
+  ]
+}
